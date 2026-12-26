@@ -1,0 +1,28 @@
+# Secrets & local runtime state (NEVER commit secrets!)
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-wal
+*.db-shm
+*.pid
+*.log
+
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/

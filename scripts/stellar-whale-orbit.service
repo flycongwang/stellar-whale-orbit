@@ -1,0 +1,16 @@
+[Unit]
+Description=Stellar Whale Orbit — Dual-Layer Horizon + Soroban AI Whale Sentinel & x402 API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/path/to/stellar-whale-orbit
+ExecStart=/path/to/stellar-whale-orbit/scripts/run.sh web
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
