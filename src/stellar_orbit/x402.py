@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import json
+import re
 import secrets
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 import aiohttp
-from stellar_sdk import Keypair
+from stellar_sdk import Keypair, scval
+from stellar_sdk.exceptions import BaseRequestError
 
 from .config import NetworkConfig
 from .decoders import STROOPS_PER_UNIT
 from .responder import StellarResponder
 from .rpc_pool import HorizonPool
 from .storage import Storage
+from .soroban import SorobanTransactions, return_value
 
 
 @dataclass(frozen=True)
@@ -35,9 +39,11 @@ class X402Challenge:
     resource: str
     expires_at_ledger: int
     description: str
+    settlement_contract: str = ""
+    nonce: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        body = {
             "x402Version": self.x402_version,
             "accepts": [
                 {
@@ -55,6 +61,13 @@ class X402Challenge:
                 }
             ],
         }
+
+        if self.settlement_contract:
+            body["accepts"][0].update({
+                "settlementContract": self.settlement_contract,
+                "nonce": self.nonce,
+            })
+        return body
 
     def to_header_b64(self) -> str:
         raw = json.dumps(self.to_dict(), separators=(",", ":")).encode("utf-8")
@@ -218,12 +231,74 @@ async def verify_x402_payment(
     )
 
 
+class GuardedSettlement:
+    """Verify a finalized Orbit contract payment against this server's HTTP challenge."""
+
+    def __init__(self, network: NetworkConfig, contract_id: str) -> None:
+        if network.name != "testnet":
+            raise ValueError("Orbit guarded settlement runs on Stellar Testnet")
+        self.rpc = SorobanTransactions(network)
+        self.contract_id = contract_id
+        self._key = secrets.token_bytes(32)
+
+    def nonce_for(self, challenge: X402Challenge) -> bytes:
+        payload = json.dumps(challenge.to_dict()["accepts"][0], sort_keys=True).encode()
+        return hmac.digest(self._key, payload, "sha256")
+
+    async def verify(
+        self, tx_hash: str, challenge: X402Challenge, storage: Storage,
+    ) -> X402VerificationResult:
+        if not re.fullmatch(r"[0-9a-f]{64}", tx_hash):
+            return X402VerificationResult(False, "Invalid X-PAYMENT transaction hash.")
+        if storage.is_x402_tx_consumed(tx_hash):
+            return X402VerificationResult(False, "Replay rejected: transaction already redeemed.", tx_hash)
+        try:
+            tx = await self.rpc.verified_invocation(tx_hash, self.contract_id, "pay_x402_guarded")
+            receipt = scval.to_native(return_value(tx))
+            if (
+                receipt["merchant"].address != challenge.pay_to
+                or receipt["token"].address != challenge.sac_contract_id
+                or receipt["amount"] != challenge.amount_stroops
+                or receipt["nonce"] != self.nonce_for(challenge)
+                or receipt["ledger"] != tx.ledger
+                or tx.ledger > challenge.expires_at_ledger
+            ):
+                return X402VerificationResult(False, "Receipt does not match this challenge.", tx_hash)
+            payer = receipt["owner"].address
+        except (ValueError, TypeError, KeyError, AttributeError, aiohttp.ClientError, BaseRequestError, TimeoutError):
+            return X402VerificationResult(False, "Unable to verify a finalized Orbit contract receipt.", tx_hash)
+
+        recorded = storage.record_x402_payment(
+            tx_hash=tx_hash, network=self.rpc.network.name, payer=payer,
+            pay_to=challenge.pay_to, amount_xlm=challenge.amount_xlm,
+            memo=challenge.memo, endpoint=challenge.resource,
+        )
+        if not recorded:
+            return X402VerificationResult(False, "Replay rejected during atomic receipt commit.", tx_hash)
+        return X402VerificationResult(
+            True, "Finalized Orbit contract receipt.", tx_hash, payer,
+            challenge.amount_xlm, challenge.memo, tx.ledger,
+        )
+
+
+def guarded_payment_args(owner, agent, merchant, amount, nonce, expiry):
+    return [
+        scval.to_address(owner), scval.to_address(agent), scval.to_address(merchant),
+        scval.to_int128(amount), scval.to_bytes(nonce), scval.to_uint32(expiry),
+    ]
+
+
 class X402BuyerClient:
     """Autonomous HTTP client that transparently settles HTTP 402 challenges on Stellar."""
 
-    def __init__(self, responder: StellarResponder, signer: Keypair) -> None:
+    def __init__(
+        self, responder: StellarResponder, signer: Keypair, *,
+        settlement_contract: str = "", treasury_owner: str = "",
+    ) -> None:
         self.responder = responder
         self.signer = signer
+        self.settlement_contract = settlement_contract
+        self.treasury_owner = treasury_owner
 
     async def fetch_paid_resource(self, url: str) -> Dict[str, Any]:
         """Request an x402 URL, settle any HTTP 402 Stellar challenge under policy, and return payload + receipt."""
@@ -248,14 +323,41 @@ class X402BuyerClient:
             amount_xlm = float(terms.get("amountXlm") or int(terms["maxAmountRequired"]) / STROOPS_PER_UNIT)
             memo = str(terms.get("memo") or "")
 
-            tx_res = await self.responder.send_xlm_payment(
-                self.signer,
-                pay_to,
-                amount_xlm,
-                memo=memo,
-                enforce_policy=True,
-                purpose=f"x402:{url}",
-            )
+            headers = {"X-PAYMENT-MEMO": memo}
+            if self.settlement_contract:
+                network = self.responder.network
+                if (
+                    network.name != "testnet"
+                    or terms.get("network") != network.caip2_id
+                    or terms.get("settlementContract") != self.settlement_contract
+                ):
+                    raise ValueError("Quote does not use the configured Testnet settlement contract")
+                amount = int(terms["maxAmountRequired"])
+                amount_xlm = amount / STROOPS_PER_UNIT
+                self.responder.policy.validate(
+                    network_name=network.name, destination=pay_to, amount_xlm=amount_xlm,
+                    spent_today_xlm=self.responder.storage.get_agent_daily_spend(network.name),
+                )
+                expiry = int(terms["expiresAtLedger"])
+                params = guarded_payment_args(
+                    self.treasury_owner, self.signer.public_key, pay_to,
+                    amount, bytes.fromhex(terms["nonce"]), expiry,
+                )
+                tx_res = await SorobanTransactions(network).invoke(
+                    self.signer, self.settlement_contract, "pay_x402_guarded", params,
+                )
+                self.responder.storage.record_agent_spend(
+                    network=network.name, tx_hash=tx_res.tx_hash, destination=pay_to,
+                    amount_xlm=amount_xlm, purpose=f"x402:{url}",
+                )
+                headers["X-ORBIT-EXPIRES"] = str(expiry)
+            else:
+                if terms.get("settlementContract"):
+                    raise ValueError("Quote requires a configured Orbit settlement contract")
+                tx_res = await self.responder.send_xlm_payment(
+                    self.signer, pay_to, amount_xlm, memo=memo,
+                    enforce_policy=True, purpose=f"x402:{url}",
+                )
 
             payment_proof = base64.b64encode(
                 json.dumps(
@@ -269,7 +371,7 @@ class X402BuyerClient:
                 ).encode("utf-8")
             ).decode("ascii")
 
-            headers = {"X-PAYMENT": payment_proof, "X-PAYMENT-MEMO": memo}
+            headers["X-PAYMENT"] = payment_proof
             async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=20)) as paid_resp:
                 body = await paid_resp.json(content_type=None)
                 if paid_resp.status != 200:

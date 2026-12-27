@@ -81,8 +81,8 @@ class OnChainTxResult:
     details: Dict[str, Any]
 
 
-def compute_alert_digest(event: StellarEvent, insight: str) -> str:
-    """Compute canonical SHA-256 hex digest of a whale alert for tamper-evident Stellar attestation."""
+def canonical_alert(event: StellarEvent, insight: str) -> bytes:
+    """Encode the exact alert payload committed by both attestation paths."""
     payload = {
         "dedup_key": event.dedup_key,
         "network": event.network,
@@ -97,8 +97,11 @@ def compute_alert_digest(event: StellarEvent, insight: str) -> str:
         "ledger": int(event.ledger),
         "insight": insight[:180],
     }
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(canonical).hexdigest()
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def compute_alert_digest(event: StellarEvent, insight: str) -> str:
+    return hashlib.sha256(canonical_alert(event, insight)).hexdigest()
 
 
 class StellarResponder:

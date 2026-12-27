@@ -8,6 +8,7 @@ import json
 import logging
 import signal
 import sys
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from typing import List, Optional
 
@@ -17,6 +18,7 @@ from .agent import StellarOrbitAgent
 from .config import AppConfig, load_config
 from .decoders import StellarEvent
 from .demo import run_live_testnet_demo
+from .evidence import verify_testnet_proof
 from .labels import StellarIntelligenceAnalyzer
 from .mcp_server import run_mcp_server
 from .monitor import StellarSentinel
@@ -251,7 +253,15 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 
     sub = parser.add_subparsers(dest="command")
 
-    sub.add_parser("demo", help="Run live end-to-end Stellar Testnet showcase (Friendbot + Classic + Soroban SAC + Attestation + x402)")
+    p_demo = sub.add_parser("demo", help="Run the end-to-end Stellar Testnet showcase")
+    deployment = p_demo.add_mutually_exclusive_group()
+    deployment.add_argument("--contract-id", help="Use a deployed Orbit Sentinel Testnet contract")
+    deployment.add_argument("--wasm", type=Path, help="Deploy a fresh Orbit Sentinel contract from Wasm")
+    deployment.add_argument("--classic", action="store_true", help="Use the Classic payment and ManageData demo")
+    p_demo.add_argument("--proof", type=Path, default=Path("data/testnet_proof.json"), help="Proof JSON output path")
+
+    p_verify = sub.add_parser("verify", help="Verify a public Orbit Testnet proof")
+    p_verify.add_argument("proof", type=Path, help="Path to the proof JSON")
 
     p_run = sub.add_parser("run", help="Run dual-layer Horizon + Soroban whale monitor")
     p_run.add_argument("--once", action="store_true", help="Scan recent ledgers once and exit")
@@ -276,7 +286,19 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     if cmd == "demo":
         setup_logging("INFO")
-        asyncio.run(run_live_testnet_demo())
+        contract_id = args.contract_id or ""
+        published_proof = Path(__file__).resolve().parents[2] / "evidence" / "testnet.json"
+        if not (contract_id or args.classic or args.wasm) and published_proof.is_file():
+            contract_id = json.loads(published_proof.read_text())["contracts"]["orbit_sentinel"]
+        with TemporaryDirectory(prefix="stellar-orbit-demo-") as directory:
+            asyncio.run(run_live_testnet_demo(
+                db_path=args.db or Path(directory) / "demo.db", proof_output_path=args.proof,
+                contract_id=contract_id, wasm_path=args.wasm,
+            ))
+        return
+
+    if cmd == "verify":
+        print(json.dumps(asyncio.run(verify_testnet_proof(args.proof)), indent=2))
         return
 
     config = load_config(env_path=args.env, network_override=args.network, db_path_override=args.db)

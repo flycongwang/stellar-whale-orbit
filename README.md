@@ -1,162 +1,78 @@
 # Stellar Whale Orbit
 
-**Autonomous AI Whale Intelligence, Dual-Layer Horizon + Soroban SAC Sentinel, Verifiable On-Chain Attestation Agent & x402 Pay-Per-Insight API for Stellar**
+Stellar Whale Orbit helps treasury and risk teams investigate large stablecoin and real-world asset movements across Stellar Classic and Soroban. Every alert links to the original transfer. Investigators can verify a selected alert against a Soroban attestation, and automated buyers can purchase a risk report using a treasury allowance with on-chain spending limits.
 
-Built for **Stellar Hacks: Full Orbit** — zero API keys required to clone and run live against **Stellar Testnet** and **Stellar Mainnet**.
+Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail).
 
----
+## Run the live judge demo
 
-## Live On-Chain Evidence (Stellar Testnet)
-
-Every transaction below was executed live by `./scripts/demo.sh` on **Stellar Testnet (`stellar:testnet`)** using public Horizon (`https://horizon-testnet.stellar.org`) and Soroban RPC (`https://soroban-testnet.stellar.org`):
-
-| Stage | On-Chain Action | Ledger | Contract / Key | Verified Stellar Expert Proof |
-| :--- | :--- | :---: | :--- | :--- |
-| **1. Classic Whale Payment** | 1,500 XLM transfer (detected live by Horizon Sentinel) | `#6448769` | Native XLM | [`3d12d1f9...466f1057`](https://stellar.expert/explorer/testnet/tx/3d12d1f912362ef1e3b5e689b0bda5e229e184c575789a9108ac8687466f1057) |
-| **2. Soroban SAC Transfer** | 750 XLM invoked via Soroban `transfer(from, to, i128)` (detected live via Soroban RPC `getEvents` XDR) | `#6448770` | [`CDLZFC3S...HHGCYSC`](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) | [`57a86bd3...24fc7ffb2`](https://stellar.expert/explorer/testnet/tx/57a86bd387d5327f7356a660b91de7826cc78876b37986a6b610ef724fc7ffb2) |
-| **3. On-Chain Alert Attestation** | Tamper-evident SHA-256 alert digest anchored via `ManageData` (`orbit_dbd4f2b79390`) | `#6448772` | `dbd4f2b793906eec...` | [`56941b9b...17b69ae`](https://stellar.expert/explorer/testnet/tx/56941b9bb54034607ffc36ed848894493bbc88000757f68cd61fe4bce17b69ae) |
-| **4. x402 HTTP 402 Settlement** | 1.0 XLM machine-to-machine payment (`memo: x402-01bb832c80af`) unlocking `/api/v1/intelligence/report` (replay rejected with HTTP 402) | `#6448773` | `stellar:testnet` x402 | [`316a1e72...20b0928`](https://stellar.expert/explorer/testnet/tx/316a1e727d7187f9c99ca89224f94b8b08191db6c9720d68780df5d9520b0928) |
-
-**Active Stellar Asset Contract (SAC) IDs Indexed:**
-- Testnet Native XLM SAC: `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
-- Testnet Circle USDC SAC: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
-- Mainnet Native XLM SAC: `CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA`
-- Mainnet Circle USDC SAC: `CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75`
-- Mainnet Franklin Templeton BENJI (RWA) SAC: `CCDSDPD7FXB74PFB2SYCHGQRWLXQRYRTQSPCVSRJ7FAOLOUGWEYAXQ7A`
-- Mainnet Circle EURC SAC: `CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV`
-- Mainnet Paxos PYUSD SAC: `CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2`
-
----
-
-## Why Stellar Whale Orbit?
-
-Stellar's 2026 ecosystem spans **Classic Horizon payments, regulated Real-World Assets (RWAs like Franklin Templeton's $1B+ BENJI fund), Soroban smart contracts (Protocol 22/23 SAC events), and autonomous AI agent payments (x402 + MCP)**. Monitoring only Classic payments misses Soroban DeFi flows; monitoring asset codes without strict issuer validation falls prey to spoofed Stellar assets.
-
-**Stellar Whale Orbit** brings all of these together in one open-source, production-engineered Python service:
-
-1. **Dual-Layer Stellar Sentinel (Horizon + Soroban RPC)**
-   - **Horizon Ledger Indexer**: Tracks Classic `payment`, `create_account`, DEX `path_payment_strict_send/receive`, native AMM `liquidity_pool_deposit/withdraw`, and regulated-asset `clawback` risk operations. Strictly verifies `(asset_code, asset_issuer)` to ignore spoofed tokens.
-   - **Soroban RPC `getEvents` XDR Decoder**: Indexes SEP-41 / Stellar Asset Contract (SAC) `transfer`, `mint`, `burn`, and `clawback` events across verified SAC Contract IDs (auto-chunking into `<=5` contract IDs per RPC filter), decoding both `SCV_I128` and CAP-67 muxed `SCV_MAP({amount: i128, to_muxed_id: u64})` payloads.
-   - **Production Reliability**: SQLite WAL crash-safe ledger cursors, `MAX_CATCHUP_LEDGERS` protection, per-transaction cross-layer consolidation, idempotent alert deduplication, and multi-endpoint Horizon/Soroban RPC failover pools.
-2. **Stellar-Native Entity Labeling & AI Flow-Intent Engine**
-   - Built-in verified directory (Circle USDC/EURC/CCTP, Franklin Templeton BENJI, Paxos PYUSD, Binance, Coinbase, Kraken, Bitstamp, Bybit, Upbit, SoroSwap, Blend, Aquarius, AllBridge) + cached live lookups via the **Stellar Expert Public Directory API**.
-   - Deterministic flow-intent & severity classification (`CRITICAL` / `HIGH` / `MEDIUM` / `INFO`) runs free with zero keys, with optional **Google Gemini** (`GEMINI_API_KEY`) or **OpenAI-compatible** LLM enrichment.
-3. **Autonomous On-Chain Alert Attestations (`ManageData`)**
-   - Anchors a canonical SHA-256 digest of high-severity whale alerts onto Stellar using `ManageData` (`orbit_<prefix> -> 32-byte SHA-256`), giving institutional users and downstream agents an immutable, independently verifiable audit trail.
-4. **x402 HTTP 402 Pay-Per-Insight API (`GET /api/v1/intelligence/report`)**
-   - Turns real-time whale intelligence into a machine-payable **x402** endpoint: unpaid requests receive `HTTP 402 Payment Required` with a CAIP-2 Stellar challenge (`stellar:testnet` / `stellar:pubnet`, recipient, exact stroops, memo, ledger expiry).
-   - Verifies finality, recipient, amount, and memo live on Horizon, enforces **SQLite anti-replay** so a transaction hash can never be redeemed twice, and returns the structured risk report (`HTTP 200 OK`).
-5. **Guarded AI Agent CLI, MCP Stdio Server & Mission Control Web UI + Optional Telegram Bot**
-   - **Spending Guardrail Policy** (`SpendingPolicy`) enforces per-tx XLM caps, UTC daily spend caps, destination allowlists, and `testnet_only=True` safety for autonomous payments.
-   - Built-in **Orbital Mission Control Web Dashboard** (`http://127.0.0.1:8080`), **MCP JSON-RPC 2.0 stdio server** (`stellar-orbit mcp`), and full interactive **Telegram Bot** (`/status`, `/add`, `/del`, `/list`, `/threshold`, `/balance`, `/recent`, `/pause`, `/resume`, `/test`).
-
----
-
-## Architecture
-
-```mermaid
-flowchart LR
-    H["Stellar Horizon\n(Classic Payments, Path Swaps,\nAMM LPs, Issuer Clawbacks)"] --> S["Dual-Layer Stellar Sentinel\n(Failover RPC Pools + Consolidation)"]
-    SR["Soroban RPC getEvents\n(CAP-46 / CAP-67 SAC XDR:\nUSDC, EURC, PYUSD, BENJI, XLM)"] --> S
-    S --> I["Entity Directory + AI Analyzer\n(Stellar Expert Cache + Rules + Optional Gemini/LLM)"]
-    I --> DB[("SQLite WAL Store\nCursors · Dedup · Watchlist\nAttestations · x402 Anti-Replay")]
-    I --> WEB["Mission Control Web UI\n& x402 HTTP 402 API"]
-    I --> TG["Optional Telegram Bot\n(HTML Alerts & Commands)"]
-    I --> ATT["Autonomous Responder\n(ManageData SHA-256 Attestation\n+ Guarded SpendingPolicy)"]
-    DB --> AGENT["Natural-Language AI Agent\n& MCP JSON-RPC Stdio Server"]
-    AGENT -->|"Settles x402 / Guarded Testnet Tx"| H
-    ATT -->|"Anchors Proof / SAC Transfer"| SR
-```
-
----
-
-## How to Run
-
-**Zero API keys or pre-funded wallets are required.** Python 3.10+ is the only prerequisite.
-
-### 1. Clone & Install
+Use Python 3.10 or later and an internet connection. The demo needs no API keys or prefunded wallet.
 
 ```bash
 git clone https://github.com/flycongwang/stellar-whale-orbit.git
 cd stellar-whale-orbit
-
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-```
-
-*(On minimal Debian/Ubuntu hosts without `python3-venv` ensurepip, run `python3 -m venv --without-pip .venv && pip3 --python .venv/bin/python install -r requirements.txt`.)*
-
-### 2. One-Command Live Stellar Testnet End-to-End Demo (Recommended for Judges)
-
-Automatically provisions ephemeral Testnet accounts via Friendbot, executes a real Classic whale payment + real Soroban Native XLM SAC smart contract `transfer`, detects both live via Horizon + Soroban RPC, anchors a SHA-256 `ManageData` attestation on Testnet, and completes a live **x402 HTTP 402 -> paid HTTP 200 -> replay rejected** cycle (~30 seconds):
-
-```bash
 ./scripts/demo.sh
 ```
 
-A full JSON proof artifact with all generated Testnet transaction hashes and Stellar Expert links is written to `data/testnet_proof.json` (git-ignored).
+On minimal Debian or Ubuntu systems, install `python3-venv`. If `pip3` is already available, use `python3 -m venv --without-pip .venv` followed by `pip3 --python .venv/bin/python install -r requirements.txt`.
 
-### 3. Live Stellar Mainnet Dual-Layer Scan (Zero Config)
+The demo creates temporary Stellar Testnet accounts with Friendbot, makes a **1,500 XLM Classic payment** and a **750 XLM Soroban SAC transfer**, and detects them through Horizon and Soroban RPC respectively. It then writes the Soroban alert digest to the Orbit Sentinel contract. A separate agent pays **1 test XLM** from a treasury allowance to unlock the report (`402 → 200`). A second HTTP request with the same receipt receives `402`.
 
-Inspect real live Stellar Mainnet Horizon ledgers and Soroban RPC SAC contract events (XLM, Circle USDC/EURC, Paxos PYUSD, Franklin Templeton BENJI RWA, yXLM, AQUA):
+The demo also checks five expected contract errors using live RPC simulation without submitting those rejected transactions. It exits with an error if either detector misses its transfer or any required check fails. Fresh hashes and simulation results are saved to `data/testnet_proof.json`. Allow roughly one minute, depending on Friendbot and network latency.
+
+## Verify the published Testnet run
+
+[Orbit Sentinel contract](https://stellar.expert/explorer/testnet/contract/CDFPSVBB377PAXWHI2I4LHAIIXCG7PU6GYPABVGRKZEMM3YDY4K47EOE) · [Public proof JSON](evidence/testnet.json)
+
+| Proof | Ledger | Testnet transaction |
+| --- | ---: | --- |
+| Classic whale payment | 6469665 | [`b1578ce995b5…`](https://stellar.expert/explorer/testnet/tx/b1578ce995b5b0f26e2db180a4fc2d1e75ff42cc6c3f76267749d4688c14328e) |
+| Soroban SAC transfer | 6469666 | [`879dbd2193ad…`](https://stellar.expert/explorer/testnet/tx/879dbd2193ad54d91653dd489b7d24853b3e5e6d3c9d0a255fda81d47403de36) |
+| Orbit alert attestation | 6469671 | [`8698d4560c65…`](https://stellar.expert/explorer/testnet/tx/8698d4560c6556e7d44a691cfcc27a8fbe8eb8a478c9ab31b99004d22df4cf32) |
+| Guarded payment for the report | 6469672 | [`03b9c954cb6a…`](https://stellar.expert/explorer/testnet/tx/03b9c954cb6ab780026e62db6bcc4579d97712ee4229d7186d63b90710de81b1) |
 
 ```bash
-# Verify Horizon + Soroban RPC Mainnet connectivity
-./scripts/run.sh --network mainnet run --send-test
+./scripts/run.sh verify evidence/testnet.json
+# Verify a fresh run instead
+./scripts/run.sh verify data/testnet_proof.json
+```
 
-# Run a single live dual-layer Mainnet scan
+The verifier recomputes the SHA-256 digest from the exact alert payload and compares the attestation and payment receipt to records read from the contract. The public proof includes the source transaction, reporter, ledger, and payment nonce. Testnet resets can remove older records. Build and redeploy using the instructions below to regenerate proof if needed.
+
+## How it works
+
+1. **Detect and explain.** Horizon indexes Classic payments, path payments, liquidity pool activity and issuer clawbacks. Soroban RPC indexes events for tracked Stellar Asset Contracts. Asset codes are bound to issuers or SAC IDs. Rules classify flows and work without AI credentials. Gemini or an OpenAI-compatible endpoint can add context.
+2. **Anchor the alert.** An authorized reporter writes a digest, asset, amount, severity, and source ledger to Soroban. Records are scoped by reporter and digest. The digest lets a reviewer detect changes to the exact saved payload. The source transfer remains separately inspectable on Stellar.
+3. **Delegate budget and buy a report.** A treasury owner registers a distinct agent and authorizes the contract with a Stellar Asset Contract allowance. The contract enforces a fixed merchant, a per-payment cap, a ledger-window cap, quote expiry and nonce uniqueness. Only the owner can revoke the policy. The gateway binds the quote to a nonce and verifies the finalized transaction against the configured contract and exact quote before releasing a report once.
+
+The paid report uses an **x402-style HTTP 402 flow with an Orbit-specific Stellar settlement extension**. The guarded flow is demonstrated on Testnet. It uses an ephemeral server quote key and SQLite redemption state, so evaluators should request and redeem a quote in the same running instance. The visible market use case is a risk analyst checking a treasury transfer and an automated buyer that can pay for the report without the treasury signing key.
+
+## Mainnet monitor and dashboard
+
+```bash
 ./scripts/run.sh --network mainnet run --once
-```
-
-### 4. Launch Orbital Mission Control Web Dashboard + x402 API
-
-Starts the continuous dual-layer monitor alongside the dark-mode Mission Control UI and live `GET /api/v1/intelligence/report` x402 endpoint:
-
-```bash
 ./scripts/run.sh --network mainnet web --host 127.0.0.1 --port 8080
-# Open http://127.0.0.1:8080 in your browser
-```
-
-Test the live x402 HTTP 402 challenge directly from curl:
-
-```bash
-curl -i http://127.0.0.1:8080/api/v1/intelligence/report
-# Returns HTTP/1.1 402 Payment Required + X-PAYMENT-REQUIRED header & Stellar JSON challenge
-```
-
-### 5. Natural-Language AI Agent & MCP Server
-
-```bash
-# Query live Stellar Mainnet account balances via natural language (zero API keys required)
-./scripts/run.sh --network mainnet agent "check balance of GAHK7EEG2WWHVKDNT4CEQFZGKF2LGDSW2IVM4S5DP42RBW3K6BTODB4A"
-
-# List verified RWA / stablecoin assets and their Soroban SAC contract IDs
 ./scripts/run.sh --network mainnet agent "show tracked RWA assets"
-
-# Start the Model Context Protocol (MCP) JSON-RPC 2.0 stdio server
 ./scripts/run.sh --network mainnet mcp
 ```
 
-### 6. Run the Automated Test Suite
+Open the dashboard at `http://127.0.0.1:8080`. Mainnet monitoring works without credentials. Set a wallet you control in `X402_PAY_TO` to enable the dashboard's Classic payment endpoint. Optional Telegram and AI settings are documented in [.env.example](.env.example). The zero-key judge demo only uses Testnet accounts. Pass `./scripts/demo.sh --classic` to try the Classic and ManageData workflow.
+
+## Build the contract and run tests
 
 ```bash
-.venv/bin/pytest -v
+.venv/bin/pytest -q
+cargo test --locked --manifest-path contracts/orbit_sentinel/Cargo.toml
+
+# Requires Stellar CLI 30.1+ and Rust with wasm32v1-none
+rustup target add wasm32v1-none
+(cd contracts/orbit_sentinel && stellar contract build --locked)
+./scripts/demo.sh --wasm contracts/orbit_sentinel/target/wasm32v1-none/release/orbit_sentinel.wasm
 ```
 
-All 14 unit and integration tests cover spoofed-issuer rejection, BENJI RWA sensitivity, DEX path payments, issuer clawbacks, Soroban SAC XDR (`SCV_I128` + CAP-67 `SCV_MAP`), SQLite WAL dedup & anti-replay, `SpendingPolicy` guardrails, live aiohttp x402 HTTP 402 -> 200 -> replay rejection, Telegram commands, and MCP JSON-RPC handling.
-
-### 7. Optional: Enable Gemini / OpenAI AI Enrichment & Telegram Bot
-
-```bash
-cp .env.example .env
-# Edit .env to add optional GEMINI_API_KEY (or LLM_API_BASE + LLM_API_KEY) and/or TG_BOT_TOKEN + TG_CHAT_ID
-./scripts/start.sh web    # Background daemon with PID + log file
-./scripts/stop.sh         # Graceful shutdown
-```
-
-> **Security Note:** Never commit `.env`, private keys (`S...`), or `data/*.db` to version control. All of them are excluded in `.gitignore`.
-
----
+The Rust SDK and dependency resolution are pinned in [Cargo.lock](contracts/orbit_sentinel/Cargo.lock). Contract tests cover delegated allowance, authorization, revocation, nonce replay, budget windows, and failed-transfer atomicity.
 
 ## Tracked Verified Stellar Assets (Mainnet)
 
@@ -172,18 +88,6 @@ Every issuer below is verified against `https://horizon.stellar.org/assets` and 
 | **yXLM** | Ultra Capital (`ultracapital.xyz`) | Yield | `GARDNV3Q7YGT4AKSDF25LT32YSCCW4EV22Y2TV3I2PU2MMXJTEDL5T55` | `250,000 yXLM` |
 | **AQUA** | Aquarius (`aqua.network`) | DeFi | `GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA` | `5,000,000 AQUA` |
 
----
-
-## Project Status & Transparency
-
-- **100% Live on Stellar Testnet & Mainnet (No Mocked Chain Data):** Horizon ledger indexing, Soroban RPC `getEvents` SAC XDR decoding, Friendbot provisioning, Classic & Soroban SAC Testnet transactions, `ManageData` SHA-256 attestations, Stellar Expert directory enrichment, and x402 on-chain payment verification all execute live against Stellar networks.
-- **Zero-Key Fallbacks:** When `GEMINI_API_KEY` / `LLM_API_KEY` are omitted, the deterministic Stellar flow-intent engine and natural-language tool router handle analysis and agent commands locally with zero external API keys. When `TG_BOT_TOKEN` is omitted, alerts flow to console, SQLite, and the Web Mission Control UI seamlessly.
-- **Safety Boundaries:** Autonomous agent spending (`pay_xlm_testnet`, `buy_x402_report`) is strictly gated to `testnet` by `SpendingPolicy(testnet_only=True)` with per-transaction and daily XLM caps.
-
-See [`AGENTS.md`](AGENTS.md) for a concise command and tool contract reference for human judges and automated evaluation agents.
-
----
-
 ## License
 
-MIT License — see [`LICENSE`](LICENSE).
+[MIT](LICENSE)

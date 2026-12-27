@@ -178,3 +178,71 @@ def test_parse_x_payment_header_variants():
     )
     assert ch.amount_stroops == 15_000_000
     assert ch.expires_at_ledger == 6_000_024
+
+
+@pytest.mark.asyncio
+async def test_guarded_receipt_binds_quote_before_redemption(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from stellar_sdk import scval
+    from stellar_orbit.x402 import GuardedSettlement
+
+    cfg = load_config(network_override="testnet", db_path_override=tmp_path / "guarded.db")
+    merchant = Keypair.random().public_key
+    owner = Keypair.random().public_key
+    contract = "CDFPSVBB377PAXWHI2I4LHAIIXCG7PU6GYPABVGRKZEMM3YDY4K47EOE"
+    guarded = GuardedSettlement(cfg.network, contract)
+    tx_hash = "a" * 64
+    ledger = 12345
+    receipt = {}
+
+    async def latest_ledger():
+        return ledger
+
+    async def verified_invocation(tx, contract_id, function):
+        assert (tx, contract_id, function) == (tx_hash, contract, "pay_x402_guarded")
+        return SimpleNamespace(ledger=ledger)
+
+    monkeypatch.setattr(guarded.rpc, "latest_ledger", latest_ledger)
+    monkeypatch.setattr(guarded.rpc, "verified_invocation", verified_invocation)
+    monkeypatch.setattr("stellar_orbit.x402.return_value", lambda tx: scval.to_struct(receipt))
+    storage = Storage(cfg.db_path)
+    horizon = _FakeHorizonPool(merchant, tx_hash, "")
+    server = MissionControlServer(cfg, storage, horizon, x402_pay_to=merchant, guarded_settlement=guarded)
+    port = await server.start(host="127.0.0.1", port=0)
+    url = f"http://127.0.0.1:{port}/api/v1/intelligence/report"
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url) as response:
+                assert response.status == 402
+                terms = (await response.json())["accepts"][0]
+            assert terms["settlementContract"] == contract
+            receipt.update({
+                "merchant": scval.to_address(merchant),
+                "token": scval.to_address(terms["sacContractId"]),
+                "amount": scval.to_int128(int(terms["maxAmountRequired"])),
+                "nonce": scval.to_bytes(bytes.fromhex(terms["nonce"])),
+                "ledger": scval.to_uint32(ledger),
+                "owner": scval.to_address(owner),
+            })
+            headers = {
+                "X-PAYMENT": tx_hash,
+                "X-PAYMENT-MEMO": terms["memo"],
+                "X-ORBIT-EXPIRES": str(terms["expiresAtLedger"]),
+            }
+            modified = {**headers, "X-ORBIT-EXPIRES": str(terms["expiresAtLedger"] + 1)}
+            async with session.get(url, headers=modified) as response:
+                assert response.status == 402
+                assert "does not match" in (await response.json())["reason"]
+
+            async with session.get(url, headers=headers) as response:
+                assert response.status == 200
+                assert (await response.json())["x402_receipt"]["payer"] == owner
+
+            async with session.get(url, headers=headers) as response:
+                assert response.status == 402
+                assert "Replay rejected" in (await response.json())["reason"]
+    finally:
+        await server.stop()
+        storage.close()

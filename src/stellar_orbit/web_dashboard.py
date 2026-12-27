@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import logging
+import re
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from aiohttp import web
-from stellar_sdk import Keypair
+from stellar_sdk import StrKey
 
 from .agent import StellarOrbitAgent
 from .config import AppConfig, default_thresholds_map, is_valid_stellar_address
 from .monitor import StellarSentinel
 from .rpc_pool import HorizonPool
 from .storage import Storage
-from .x402 import build_x402_challenge, verify_x402_payment
+from .x402 import GuardedSettlement, build_x402_challenge, parse_x_payment_header, verify_x402_payment
 
 logger = logging.getLogger(__name__)
 
@@ -338,19 +340,16 @@ class MissionControlServer:
         sentinel: Optional[StellarSentinel] = None,
         agent: Optional[StellarOrbitAgent] = None,
         x402_pay_to: Optional[str] = None,
+        guarded_settlement: Optional[GuardedSettlement] = None,
     ) -> None:
         self.config = config
         self.storage = storage
         self.horizon = horizon
         self.sentinel = sentinel
         self.agent = agent
-        # Use configured recipient or deterministically generate an ephemeral Testnet recipient
-        if x402_pay_to:
-            self.x402_pay_to = x402_pay_to
-        elif config.x402_pay_to and is_valid_stellar_address(config.x402_pay_to):
-            self.x402_pay_to = config.x402_pay_to
-        else:
-            self.x402_pay_to = Keypair.random().public_key
+        self.guarded_settlement = guarded_settlement
+        pay_to = x402_pay_to or config.x402_pay_to
+        self.x402_pay_to = pay_to if StrKey.is_valid_ed25519_public_key(pay_to) else None
 
         self.app = web.Application()
         self._register_routes()
@@ -514,13 +513,20 @@ class MissionControlServer:
 
     async def handle_x402_report(self, request: web.Request) -> web.Response:
         """x402 HTTP 402 Payment-Gated Whale Intelligence & Risk Report Endpoint."""
+        if self.x402_pay_to is None:
+            return web.json_response({"error": "Payment recipient is not configured"}, status=503)
         x_payment = request.headers.get("X-PAYMENT", "").strip()
         expected_memo = request.headers.get("X-PAYMENT-MEMO", "").strip() or None
 
         if not x_payment:
             try:
-                head = await self.horizon.get_latest_ledger()
+                head = await (
+                    self.guarded_settlement.rpc.latest_ledger()
+                    if self.guarded_settlement else self.horizon.get_latest_ledger()
+                )
             except Exception:
+                if self.guarded_settlement:
+                    return web.json_response({"error": "Stellar RPC unavailable"}, status=503)
                 head = self.sentinel.stats.latest_ledger if self.sentinel else 0
             challenge = build_x402_challenge(
                 network=self.config.network,
@@ -529,6 +535,11 @@ class MissionControlServer:
                 resource=str(request.path),
                 current_ledger=head,
             )
+            if self.guarded_settlement:
+                challenge = replace(
+                    challenge, settlement_contract=self.guarded_settlement.contract_id,
+                    nonce=self.guarded_settlement.nonce_for(challenge).hex(),
+                )
             return web.json_response(
                 challenge.to_dict(),
                 status=402,
@@ -538,16 +549,28 @@ class MissionControlServer:
                 },
             )
 
-        ver = await verify_x402_payment(
-            x_payment,
-            expected_pay_to=self.x402_pay_to,
-            min_amount_xlm=self.config.x402_price_xlm,
-            expected_memo=expected_memo,
-            horizon=self.horizon,
-            storage=self.storage,
-            network_name=self.config.network.name,
-            endpoint=str(request.path),
-        )
+        if self.guarded_settlement:
+            expiry = request.headers.get("X-ORBIT-EXPIRES", "")
+            if not re.fullmatch(r"[0-9]{1,10}", expiry) or not re.fullmatch(r"x402-[0-9a-f]{12}", expected_memo or ""):
+                return web.json_response({"error": "Original Orbit challenge terms required"}, status=402)
+            challenge = build_x402_challenge(
+                network=self.config.network, pay_to=self.x402_pay_to,
+                price_xlm=self.config.x402_price_xlm, resource=request.path,
+                current_ledger=int(expiry), validity_ledgers=0, memo=expected_memo,
+            )
+            tx_hash, _ = parse_x_payment_header(x_payment)
+            ver = await self.guarded_settlement.verify(tx_hash, challenge, self.storage)
+        else:
+            ver = await verify_x402_payment(
+                x_payment,
+                expected_pay_to=self.x402_pay_to,
+                min_amount_xlm=self.config.x402_price_xlm,
+                expected_memo=expected_memo,
+                horizon=self.horizon,
+                storage=self.storage,
+                network_name=self.config.network.name,
+                endpoint=str(request.path),
+            )
         if not ver.valid:
             return web.json_response(
                 {"error": "Payment verification failed", "reason": ver.reason, "tx_hash": ver.tx_hash},

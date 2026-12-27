@@ -1,0 +1,99 @@
+{
+  "generated_at_utc": "2026-12-27T11:47:04+00:00",
+  "network": "testnet",
+  "caip2": "stellar:testnet",
+  "contracts": {
+    "testnet_native_xlm_sac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "testnet_usdc_sac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "orbit_sentinel": "CDFPSVBB377PAXWHI2I4LHAIIXCG7PU6GYPABVGRKZEMM3YDY4K47EOE"
+  },
+  "accounts": {
+    "whale_source": "GCHQAACFP4OS3E7L5A7DBDOGYYFHN6Y562BAOAZECGNCAABCSCK7W6I3",
+    "whale_vault": "GB4USL3OO7V7SLGWVHHKRHSYYSMTPAZ25O24KK5KKMARIXTG5FRSF37V",
+    "ai_agent": "GCTWRE5YYXKLHTSXQSCB72AFUUFQ2QW4IWBBRIFVVVLFBD6HFT4B5LDY",
+    "x402_treasury": "GAFEYTHSPE47BEQK4AGFQMMYYOVWZO2KUY3QZ6SDALXDKX4FNAKXZ7WN",
+    "budget_owner": "GBZOWNCINYID66A5SMW745KCPBKAXE5ID2PUO4EC7BAUDTXETMBLAQOA"
+  },
+  "transactions": {
+    "classic_whale_payment": {
+      "tx_hash": "b1578ce995b5b0f26e2db180a4fc2d1e75ff42cc6c3f76267749d4688c14328e",
+      "ledger": 6469665,
+      "amount_xlm": 1500.0,
+      "explorer_url": "https://stellar.expert/explorer/testnet/tx/b1578ce995b5b0f26e2db180a4fc2d1e75ff42cc6c3f76267749d4688c14328e",
+      "detected_by_horizon_sentinel": true
+    },
+    "soroban_sac_transfer": {
+      "tx_hash": "879dbd2193ad54d91653dd489b7d24853b3e5e6d3c9d0a255fda81d47403de36",
+      "ledger": 6469666,
+      "contract_id": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      "amount_xlm": 750.0,
+      "explorer_url": "https://stellar.expert/explorer/testnet/tx/879dbd2193ad54d91653dd489b7d24853b3e5e6d3c9d0a255fda81d47403de36",
+      "detected_by_soroban_sentinel": true
+    },
+    "on_chain_alert_attestation": {
+      "tx_hash": "8698d4560c6556e7d44a691cfcc27a8fbe8eb8a478c9ab31b99004d22df4cf32",
+      "ledger": 6469671,
+      "explorer_url": "https://stellar.expert/explorer/testnet/tx/8698d4560c6556e7d44a691cfcc27a8fbe8eb8a478c9ab31b99004d22df4cf32",
+      "contract_id": "CDFPSVBB377PAXWHI2I4LHAIIXCG7PU6GYPABVGRKZEMM3YDY4K47EOE",
+      "reporter": "GCTWRE5YYXKLHTSXQSCB72AFUUFQ2QW4IWBBRIFVVVLFBD6HFT4B5LDY",
+      "digest_sha256": "82f166d5d614fe52d7f852db7b97019b8bb2e7b5e2c123c1cffda43372b2e3b8",
+      "canonical_alert": "{\"amount\":750.0,\"asset_code\":\"XLM\",\"asset_issuer\":\"native\",\"dedup_key\":\"testnet:soroban:transfer:879dbd2193ad54d91653dd489b7d24853b3e5e6d3c9d0a255fda81d47403de36:0027787003886063616-0000000000\",\"event_type\":\"soroban_sac_transfer\",\"from_addr\":\"GCHQAACFP4OS3E7L5A7DBDOGYYFHN6Y562BAOAZECGNCAABCSCK7W6I3\",\"insight\":\"Soroban smart-contract settlement (GCHQAA...7W6I3 -> \\u2605 Demo Institutional Vault): 750.00 XLM via SAC contract.\",\"ledger\":6469666,\"network\":\"testnet\",\"source_layer\":\"soroban\",\"to_addr\":\"GB4USL3OO7V7SLGWVHHKRHSYYSMTPAZ25O24KK5KKMARIXTG5FRSF37V\",\"tx_hash\":\"879dbd2193ad54d91653dd489b7d24853b3e5e6d3c9d0a255fda81d47403de36\"}"
+    },
+    "x402_intelligence_payment": {
+      "tx_hash": "03b9c954cb6ab780026e62db6bcc4579d97712ee4229d7186d63b90710de81b1",
+      "ledger": 6469672,
+      "amount_xlm": 1.0,
+      "memo": "x402-2f91a6b4a8fe",
+      "explorer_url": "https://stellar.expert/explorer/testnet/tx/03b9c954cb6ab780026e62db6bcc4579d97712ee4229d7186d63b90710de81b1",
+      "replay_blocked_http_status": 402,
+      "nonce": "f604c0f07a09000d6ca7654cf8f3a423a1760d23b31932c35f96de953261edf9",
+      "expires_at_ledger": 6469695,
+      "report_unlocked_http_status": 200
+    }
+  },
+  "guarded_settlement": {
+    "wasm_sha256": "907857cb19d40a084718a3ca3eb7563a44da28f45b45201543ebd0ddeea0111e",
+    "upload": {
+      "tx_hash": "e0fa2a5c8b14e87f901d4720bdb9bf31e71ce0e7561c4560b665caae73c438e0",
+      "ledger": 6469667,
+      "explorer_url": "https://stellar.expert/explorer/testnet/tx/e0fa2a5c8b14e87f901d4720bdb9bf31e71ce0e7561c4560b665caae73c438e0"
+    },
+    "deploy": {
+      "tx_hash": "ebb6497d59e5f3a60a6810481510ec9fa5e86c5ae89c0baf3762e37ba2c0002c",
+      "ledger": 6469668,
+      "explorer_url": "https://stellar.expert/explorer/testnet/tx/ebb6497d59e5f3a60a6810481510ec9fa5e86c5ae89c0baf3762e37ba2c0002c"
+    },
+    "policy": {
+      "tx_hash": "16ab59afe477decb5508ae2fa6909ce504f453cebd36b9127dc36a4e9f775a3e",
+      "ledger": 6469669,
+      "explorer_url": "https://stellar.expert/explorer/testnet/tx/16ab59afe477decb5508ae2fa6909ce504f453cebd36b9127dc36a4e9f775a3e"
+    },
+    "allowance": {
+      "tx_hash": "a921a01d70345af391211c6615aa3981677c8d67521a9b9da090a08b8bd28fe3",
+      "ledger": 6469670,
+      "explorer_url": "https://stellar.expert/explorer/testnet/tx/a921a01d70345af391211c6615aa3981677c8d67521a9b9da090a08b8bd28fe3"
+    },
+    "checks": {
+      "nonce_replay": {
+        "contract_error": 4,
+        "simulation_ledger": 6469672
+      },
+      "per_payment_cap": {
+        "contract_error": 5,
+        "simulation_ledger": 6469672
+      },
+      "window_cap": {
+        "contract_error": 6,
+        "simulation_ledger": 6469672
+      },
+      "expired_quote": {
+        "contract_error": 7,
+        "simulation_ledger": 6469672
+      },
+      "wrong_merchant": {
+        "contract_error": 10,
+        "simulation_ledger": 6469672
+      }
+    }
+  }
+}
