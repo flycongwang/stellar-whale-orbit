@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from pathlib import Path
 from typing import Any, Dict, List
 
 from .agent import StellarOrbitAgent
 from .config import AppConfig, load_config
+from .evidence import verify_testnet_proof
 from .responder import SpendingPolicy, StellarResponder
 from .storage import Storage
 
@@ -68,6 +70,21 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
             "required": ["destination", "amount_xlm"],
         },
     },
+    {
+        "name": "stellar_verify_proof",
+        "description": "Verify a public Orbit Sentinel Testnet proof JSON (alert attestation + guarded x402 payment receipt) against live Soroban contract storage.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "proof_path": {
+                    "type": "string",
+                    "default": "evidence/testnet.json",
+                    "description": "Path to the Orbit Testnet proof JSON file",
+                }
+            },
+            "required": [],
+        },
+    },
 ]
 
 TOOL_NAME_MAP = {
@@ -111,6 +128,26 @@ class StellarMCPServer:
         if method == "tools/call":
             name = str(params.get("name", ""))
             args = dict(params.get("arguments") or {})
+            if name == "stellar_verify_proof":
+                raw_path = str(args.get("proof_path") or "").strip()
+                if raw_path:
+                    target = Path(raw_path)
+                else:
+                    default_rel = Path("evidence/testnet.json")
+                    repo_default = Path(__file__).resolve().parents[2] / "evidence" / "testnet.json"
+                    target = default_rel if default_rel.is_file() else repo_default
+                try:
+                    res = await verify_testnet_proof(target)
+                except Exception as exc:
+                    res = {"error": str(exc)}
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": json.dumps(res, indent=2)}],
+                        "isError": "error" in res,
+                    },
+                }
             internal = TOOL_NAME_MAP.get(name)
             if not internal:
                 return {

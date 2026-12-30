@@ -22,7 +22,7 @@ The demo uses the deployed Orbit Sentinel contract in `evidence/testnet.json`. I
 - `src/stellar_orbit/evidence.py` recomputes the published alert digest and verifies the contract's attestation and receipt.
 - `./scripts/run.sh --network mainnet run --once` scans the live Mainnet.
 - `./scripts/run.sh --network mainnet web --host 127.0.0.1 --port 8080` serves the local dashboard.
-- `./scripts/run.sh --network mainnet mcp` serves status, balances, tracked assets, recent alerts, watchlist updates, and a guarded Testnet-only payment tool over MCP stdio.
+- `./scripts/run.sh --network mainnet mcp` serves status, balances, tracked assets, recent alerts, watchlist updates, on-chain Testnet proof verification, and a guarded Testnet-only payment tool over MCP stdio.
 
 ## Secret hygiene
 

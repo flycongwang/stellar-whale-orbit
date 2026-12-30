@@ -4,6 +4,10 @@ Stellar Whale Orbit helps treasury and risk teams investigate large stablecoin a
 
 Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail).
 
+[Submission overview](SUBMISSION.md) · [Live Testnet demo](#run-the-live-judge-demo) · [On-chain proof](#verify-the-published-testnet-run)
+
+The submission adds two on-chain features to the dual-layer monitor. Orbit Sentinel stores reporter-scoped alert attestations that reviewers can verify from the saved alert payload. The same contract lets a delegated agent buy a report on Testnet using a treasury-approved Stellar Asset Contract (SAC) allowance with merchant and spending limits.
+
 ## Run the live judge demo
 
 Use Python 3.10 or later and an internet connection. The demo needs no API keys or prefunded wallet.
@@ -20,16 +24,17 @@ On minimal Debian or Ubuntu systems, install `python3-venv`. If `pip3` is alread
 
 The demo creates temporary Stellar Testnet accounts with Friendbot, makes a **1,500 XLM Classic payment** and a **750 XLM Soroban SAC transfer**, and detects them through Horizon and Soroban RPC respectively. It then writes the Soroban alert digest to the Orbit Sentinel contract. A separate agent pays **1 test XLM** from a treasury allowance to unlock the report (`402 → 200`). A second HTTP request with the same receipt receives `402`.
 
-The demo also checks five expected contract errors using live RPC simulation without submitting those rejected transactions. It exits with an error if either detector misses its transfer or any required check fails. Fresh hashes and simulation results are saved to `data/testnet_proof.json`. Allow roughly one minute, depending on Friendbot and network latency.
+The demo uses live RPC simulation to check that the contract rejects a duplicate nonce, an amount above the per-payment cap, a payment beyond the ledger-window budget, an expired quote, and an unexpected merchant. It exits with an error if either detector misses its transfer or any required check fails. Fresh hashes and simulation results are saved to `data/testnet_proof.json`. Allow roughly one minute, depending on Friendbot and network latency.
 
 ## Verify the published Testnet run
 
-[Orbit Sentinel contract](https://stellar.expert/explorer/testnet/contract/CDFPSVBB377PAXWHI2I4LHAIIXCG7PU6GYPABVGRKZEMM3YDY4K47EOE) · [Public proof JSON](evidence/testnet.json)
+The public proof records the December 27, 2026 Testnet run. [Orbit Sentinel contract](https://stellar.expert/explorer/testnet/contract/CDFPSVBB377PAXWHI2I4LHAIIXCG7PU6GYPABVGRKZEMM3YDY4K47EOE) · [Public proof JSON](evidence/testnet.json)
 
 | Proof | Ledger | Testnet transaction |
 | --- | ---: | --- |
 | Classic whale payment | 6469665 | [`b1578ce995b5…`](https://stellar.expert/explorer/testnet/tx/b1578ce995b5b0f26e2db180a4fc2d1e75ff42cc6c3f76267749d4688c14328e) |
 | Soroban SAC transfer | 6469666 | [`879dbd2193ad…`](https://stellar.expert/explorer/testnet/tx/879dbd2193ad54d91653dd489b7d24853b3e5e6d3c9d0a255fda81d47403de36) |
+| Orbit Sentinel deployment | 6469668 | [`ebb6497d59e5…`](https://stellar.expert/explorer/testnet/tx/ebb6497d59e5f3a60a6810481510ec9fa5e86c5ae89c0baf3762e37ba2c0002c) |
 | Orbit alert attestation | 6469671 | [`8698d4560c65…`](https://stellar.expert/explorer/testnet/tx/8698d4560c6556e7d44a691cfcc27a8fbe8eb8a478c9ab31b99004d22df4cf32) |
 | Guarded payment for the report | 6469672 | [`03b9c954cb6a…`](https://stellar.expert/explorer/testnet/tx/03b9c954cb6ab780026e62db6bcc4579d97712ee4229d7186d63b90710de81b1) |
 
@@ -39,7 +44,7 @@ The demo also checks five expected contract errors using live RPC simulation wit
 ./scripts/run.sh verify data/testnet_proof.json
 ```
 
-The verifier recomputes the SHA-256 digest from the exact alert payload and compares the attestation and payment receipt to records read from the contract. The public proof includes the source transaction, reporter, ledger, and payment nonce. Testnet resets can remove older records. Build and redeploy using the instructions below to regenerate proof if needed.
+The verifier recomputes the SHA-256 digest from the exact alert payload and compares the attestation and payment receipt to records read from the contract. A successful run lists `alert attestation` and `guarded payment receipt` under `verified`. The public proof includes the source transaction, reporter, ledger, and payment nonce, plus links to the policy and allowance transactions. Testnet resets can remove older records. Build and redeploy using the instructions below to regenerate proof if needed.
 
 ## How it works
 

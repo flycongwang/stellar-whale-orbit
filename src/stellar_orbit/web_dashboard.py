@@ -200,7 +200,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </section>
 
     <section class="card">
-      <h2><span>On-Chain SHA-256 Alert Attestations (ManageData Proofs)</span><span class="badge">Verifiable on Stellar Expert</span></h2>
+      <h2><span>On-Chain SHA-256 Alert Attestations (Orbit Sentinel &amp; ManageData)</span><span class="badge">Verifiable on Stellar Expert</span></h2>
       <div id="attestBox" style="font-size:0.82rem;color:var(--muted)">No attestations yet. Run <code>./scripts/demo.sh</code> to generate live Testnet proofs!</div>
     </section>
   </main>
@@ -276,7 +276,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       const attBox = document.getElementById("attestBox");
       attBox.innerHTML = (at.attestations && at.attestations.length)
-        ? `<table><thead><tr><th>Ledger</th><th>ManageData Key</th><th>SHA-256 Digest</th><th>Stellar Tx Proof</th></tr></thead><tbody>` +
+        ? `<table><thead><tr><th>Ledger</th><th>Attestation Key</th><th>SHA-256 Digest</th><th>Stellar Tx Proof</th></tr></thead><tbody>` +
           at.attestations.map(x => `<tr><td><code>#${esc(x.ledger)}</code></td><td><code>${esc(x.data_key)}</code></td><td><code>${esc(x.digest_sha256.slice(0,22))}...</code></td><td><a target="_blank" href="${esc(explorerTx + x.tx_hash)}">${esc(x.tx_hash.slice(0,18))}...</a></td></tr>`).join("") +
           `</tbody></table>`
         : `No attestations yet. Run <code>./scripts/demo.sh</code> to anchor verifiable SHA-256 proofs on Stellar Testnet.`;
@@ -431,8 +431,16 @@ class MissionControlServer:
             }
         )
 
+    @staticmethod
+    def _parse_limit(request: web.Request, default: int, maximum: int = 100) -> int:
+        raw = request.query.get("limit", str(default))
+        try:
+            return max(1, min(maximum, int(raw)))
+        except (TypeError, ValueError):
+            return default
+
     async def handle_alerts(self, request: web.Request) -> web.Response:
-        limit = int(request.query.get("limit", "25"))
+        limit = self._parse_limit(request, default=25)
         recs = self.storage.get_recent_alerts(limit=limit)
         return web.json_response(
             {
@@ -463,7 +471,7 @@ class MissionControlServer:
         )
 
     async def handle_attestations(self, request: web.Request) -> web.Response:
-        limit = int(request.query.get("limit", "20"))
+        limit = self._parse_limit(request, default=20)
         recs = self.storage.get_recent_attestations(limit=limit)
         return web.json_response(
             {
@@ -488,7 +496,12 @@ class MissionControlServer:
         return web.json_response({"watchlist": self.storage.get_watchlist()})
 
     async def handle_add_watchlist(self, request: web.Request) -> web.Response:
-        body = await request.json()
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "Invalid JSON request body"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"error": "JSON object required"}, status=400)
         addr = str(body.get("address", "")).strip()
         label = str(body.get("label", "Watched Entity")).strip() or "Watched Entity"
         if not is_valid_stellar_address(addr):
@@ -504,7 +517,12 @@ class MissionControlServer:
     async def handle_agent(self, request: web.Request) -> web.Response:
         if self.agent is None:
             return web.json_response({"error": "Agent not attached"}, status=503)
-        body = await request.json()
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "Invalid JSON request body"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"error": "JSON object required"}, status=400)
         prompt = str(body.get("prompt", "")).strip()
         if not prompt:
             return web.json_response({"error": "prompt is required"}, status=400)

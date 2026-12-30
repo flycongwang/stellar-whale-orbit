@@ -160,7 +160,142 @@ async def test_mcp_jsonrpc_server(tmp_path: Path):
         parsed = json.loads(call["result"]["content"][0]["text"])
         codes = [a["code"] for a in parsed["assets"]]
         assert "USDC" in codes and "BENJI" in codes
+        assert "stellar_verify_proof" in tool_names
+
+        bad_proof = await mcp.handle_jsonrpc(
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "stellar_verify_proof", "arguments": {"proof_path": str(tmp_path / "missing.json")}},
+            }
+        )
+        assert bad_proof["result"]["isError"] is True
     finally:
+        storage.close()
+
+
+@pytest.mark.asyncio
+async def test_verify_testnet_proof_valid_and_tamper_detection(tmp_path: Path, monkeypatch):
+    import hashlib
+    from types import SimpleNamespace
+    from stellar_sdk import scval
+    from stellar_orbit import evidence
+
+    cfg = load_config(network_override="testnet")
+    xlm_sac = next(a.sac_contract_id for a in cfg.network.assets if a.code == "XLM")
+    contract_id = "CDFPSVBB377PAXWHI2I4LHAIIXCG7PU6GYPABVGRKZEMM3YDY4K47EOE"
+    reporter = Keypair.random().public_key
+    owner = Keypair.random().public_key
+    agent = Keypair.random().public_key
+    treasury = Keypair.random().public_key
+    sac_tx_hash = "8" * 64
+    nonce_hex = "ab" * 32
+
+    canonical = json.dumps(
+        {
+            "amount": 750.0,
+            "asset_code": "XLM",
+            "asset_issuer": "native",
+            "ledger": 6469666,
+            "tx_hash": sac_tx_hash,
+        },
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    digest_hex = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    proof_obj = {
+        "network": "testnet",
+        "contracts": {"orbit_sentinel": contract_id},
+        "accounts": {
+            "budget_owner": owner,
+            "ai_agent": agent,
+            "x402_treasury": treasury,
+        },
+        "transactions": {
+            "soroban_sac_transfer": {"tx_hash": sac_tx_hash},
+            "on_chain_alert_attestation": {
+                "contract_id": contract_id,
+                "reporter": reporter,
+                "ledger": 6469671,
+                "digest_sha256": digest_hex,
+                "canonical_alert": canonical,
+            },
+            "x402_intelligence_payment": {
+                "amount_xlm": 1.0,
+                "ledger": 6469672,
+                "nonce": nonce_hex,
+            },
+        },
+    }
+    proof_file = tmp_path / "proof.json"
+    proof_file.write_text(json.dumps(proof_obj), encoding="utf-8")
+
+    attestation_val = scval.to_struct(
+        {
+            "asset_code": scval.to_symbol("XLM"),
+            "amount_stroops": scval.to_int128(750 * 10_000_000),
+            "severity": scval.to_uint32(3),
+            "source_ledger": scval.to_uint32(6469666),
+            "attested_ledger": scval.to_uint32(6469671),
+        }
+    )
+    receipt_val = scval.to_struct(
+        {
+            "owner": scval.to_address(owner),
+            "agent": scval.to_address(agent),
+            "merchant": scval.to_address(treasury),
+            "token": scval.to_address(xlm_sac),
+            "amount": scval.to_int128(10_000_000),
+            "nonce": scval.to_bytes(bytes.fromhex(nonce_hex)),
+            "ledger": scval.to_uint32(6469672),
+        }
+    )
+
+    class _FakeSorobanRpc:
+        def __init__(self, _network) -> None:
+            pass
+
+        async def simulate(self, _caller, _cid, fn_name, _params):
+            payload = attestation_val if fn_name == "get_attestation" else receipt_val
+            return SimpleNamespace(error=None, results=[SimpleNamespace(xdr=payload.to_xdr())])
+
+    monkeypatch.setattr(evidence, "SorobanTransactions", _FakeSorobanRpc)
+
+    res = await evidence.verify_testnet_proof(proof_file)
+    assert res["verified"] == ["alert attestation", "guarded payment receipt"]
+    assert res["alert_digest"] == digest_hex
+
+    # Tampered canonical payload must fail SHA-256 digest verification
+    tampered = json.loads(proof_file.read_text(encoding="utf-8"))
+    tampered["transactions"]["on_chain_alert_attestation"]["canonical_alert"] = canonical.replace("750.0", "999.0")
+    tampered_file = tmp_path / "tampered.json"
+    tampered_file.write_text(json.dumps(tampered), encoding="utf-8")
+    with pytest.raises(ValueError, match="digest does not match"):
+        await evidence.verify_testnet_proof(tampered_file)
+
+
+@pytest.mark.asyncio
+async def test_dashboard_defensive_input_handling(tmp_path: Path):
+    cfg = load_config(network_override="testnet", db_path_override=tmp_path / "dash.db")
+    storage = Storage(cfg.db_path)
+    fake_horizon = _FakeHorizonPool(pay_to=Keypair.random().public_key, valid_tx_hash="1" * 64, memo="")
+    responder = StellarResponder(cfg.network, storage, horizon_pool=fake_horizon)  # type: ignore[arg-type]
+    agent = StellarOrbitAgent(cfg, storage, responder)
+    server = MissionControlServer(cfg, storage, fake_horizon, agent=agent)  # type: ignore[arg-type]
+    port = await server.start(host="127.0.0.1", port=0)
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(f"{base_url}/api/alerts?limit=notanint") as r1:
+                assert r1.status == 200
+            async with session.post(f"{base_url}/api/watchlist", data="not-json") as r2:
+                assert r2.status == 400
+            async with session.post(f"{base_url}/api/agent", data="not-json") as r3:
+                assert r3.status == 400
+    finally:
+        await server.stop()
         storage.close()
 
 
